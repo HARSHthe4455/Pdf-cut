@@ -1,0 +1,556 @@
+<!DOCTYPE html>
+<html lang="en" data-theme="light">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Pdf-cut — split large PDFs into precise, ordered parts</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="icon" href="logo.png" type="image/png">
+<link href="https://fonts.googleapis.com/css2?family=Space+Grotesk:wght@500;600;700&family=Inter:wght@400;500;600&family=IBM+Plex+Mono:wght@400;500;600&display=swap" rel="stylesheet">
+<style>
+  :root {
+    --mat-green: #16473A;
+    --mat-green-deep: #0F332A;
+    --mat-mint: #E8F2ED;
+    --blade: #D8432E;
+    --blade-dark: #B93A27;
+    --ruler: #E0A93A;
+    --ink: #16211C;
+    --ink-soft: #4B5A53;
+    --paper: #F6F5F0;
+    --panel: #FFFFFF;
+    --line: #D8D9D0;
+    --shadow: 0 1px 2px rgba(22,33,28,0.06), 0 8px 24px rgba(22,33,28,0.06);
+    --radius: 10px;
+  }
+  html[data-theme="dark"] {
+    --mat-green: #1E5C4A;
+    --mat-green-deep: #0F332A;
+    --mat-mint: #16211C;
+    --blade: #E2604A;
+    --blade-dark: #D8432E;
+    --ruler: #E0B75C;
+    --ink: #ECEFEA;
+    --ink-soft: #A9B4AD;
+    --paper: #0D1210;
+    --panel: #131A16;
+    --line: #253430;
+    --shadow: 0 1px 2px rgba(0,0,0,0.3), 0 8px 24px rgba(0,0,0,0.35);
+  }
+  * { box-sizing: border-box; }
+  body { margin: 0; }
+  @media (prefers-reduced-motion: reduce) {
+    * { animation-duration: 0.001ms !important; transition-duration: 0.001ms !important; }
+  }
+  body {
+    background: var(--paper);
+    color: var(--ink);
+    font-family: 'Inter', system-ui, sans-serif;
+    min-height: 100vh;
+    transition: background 0.25s ease, color 0.25s ease;
+  }
+  .wrap { max-width: 780px; margin: 0 auto; padding: 0 24px 80px; }
+
+  header {
+    display: flex; align-items: center; justify-content: space-between;
+    padding: 28px 0 20px;
+  }
+  .logo { display: flex; align-items: center; gap: 10px; }
+  .logo .mark {
+    width: 34px; height: 34px; border-radius: 8px;
+    background: var(--mat-green); color: var(--mat-mint);
+    display: flex; align-items: center; justify-content: center;
+    font-family: 'Space Grotesk', sans-serif; font-weight: 700; font-size: 18px;
+    flex-shrink: 0;
+  }
+  .logo .word {
+    font-family: 'Space Grotesk', sans-serif; font-weight: 700; font-size: 20px;
+    letter-spacing: -0.01em;
+  }
+  .logo .word span { color: var(--blade); }
+
+  .theme-toggle {
+    display: flex; align-items: center; gap: 8px;
+    background: var(--panel); border: 1px solid var(--line);
+    border-radius: 999px; padding: 4px; cursor: pointer;
+    font-family: 'IBM Plex Mono', monospace; font-size: 12px;
+  }
+  .theme-toggle button {
+    border: none; background: transparent; cursor: pointer;
+    padding: 6px 12px; border-radius: 999px; color: var(--ink-soft);
+    font-family: 'IBM Plex Mono', monospace; font-size: 12px;
+    transition: background 0.2s, color 0.2s;
+  }
+  .theme-toggle button.active { background: var(--mat-green); color: var(--mat-mint); }
+  .theme-toggle button:focus-visible { outline: 2px solid var(--blade); outline-offset: 2px; }
+
+  .tagline { color: var(--ink-soft); font-size: 15px; margin: -6px 0 28px; max-width: 46ch; }
+
+  /* Dropzone */
+  .dropzone {
+    background: var(--panel);
+    border: 2px dashed var(--line);
+    border-radius: var(--radius);
+    padding: 48px 24px;
+    text-align: center;
+    cursor: pointer;
+    transition: border-color 0.2s, background 0.2s;
+    box-shadow: var(--shadow);
+  }
+  .dropzone:hover, .dropzone.drag { border-color: var(--blade); background: var(--mat-mint); }
+  .dropzone:focus-visible { outline: 2px solid var(--blade); outline-offset: 3px; }
+  .dropzone .scissor { font-size: 30px; margin-bottom: 10px; }
+  .dropzone .cta { font-family: 'Space Grotesk', sans-serif; font-weight: 600; font-size: 17px; }
+  .dropzone .sub { color: var(--ink-soft); font-size: 13px; margin-top: 6px; }
+  input[type=file] { display: none; }
+
+  /* File / working panel */
+  .panel {
+    background: var(--panel);
+    border: 1px solid var(--line);
+    border-radius: var(--radius);
+    padding: 24px;
+    box-shadow: var(--shadow);
+    display: none;
+  }
+  .panel.show { display: block; }
+  .file-row { display: flex; align-items: center; justify-content: space-between; gap: 12px; margin-bottom: 22px; }
+  .file-name { font-family: 'Space Grotesk', sans-serif; font-weight: 600; font-size: 16px; word-break: break-all; }
+  .file-pages { font-family: 'IBM Plex Mono', monospace; font-size: 12px; color: var(--ink-soft); margin-top: 2px; }
+  .reset-btn {
+    background: none; border: 1px solid var(--line); color: var(--ink-soft);
+    border-radius: 6px; padding: 6px 10px; font-size: 12px; cursor: pointer; font-family: 'Inter', sans-serif;
+    flex-shrink: 0;
+  }
+  .reset-btn:hover { border-color: var(--blade); color: var(--blade); }
+
+  /* Ruler / cut preview */
+  .ruler-label { font-family: 'IBM Plex Mono', monospace; font-size: 11px; color: var(--ink-soft); text-transform: uppercase; letter-spacing: 0.06em; margin-bottom: 8px; }
+  .ruler {
+    display: flex; flex-wrap: wrap; gap: 2px;
+    padding: 14px; background: var(--mat-mint); border-radius: 8px;
+    margin-bottom: 22px; min-height: 46px; align-items: center;
+  }
+  .page-blk {
+    width: 9px; height: 26px; background: var(--mat-green);
+    border-radius: 1px; opacity: 0.85; flex-shrink: 0;
+  }
+  html[data-theme="dark"] .page-blk { background: #3E8A70; }
+  .cut-mark {
+    width: 0; height: 34px; border-left: 2px dashed var(--blade);
+    flex-shrink: 0; position: relative;
+  }
+  .ruler .more-note {
+    font-family: 'IBM Plex Mono', monospace; font-size: 11px; color: var(--ink-soft);
+    padding-left: 6px;
+  }
+
+  /* Stepper */
+  .stepper-row { display: flex; align-items: center; justify-content: space-between; gap: 16px; margin-bottom: 6px; flex-wrap: wrap; }
+  .stepper-label { font-family: 'Space Grotesk', sans-serif; font-weight: 600; font-size: 14px; }
+  .stepper {
+    display: flex; align-items: center; gap: 0; border: 1px solid var(--line); border-radius: 8px; overflow: hidden;
+  }
+  .stepper button {
+    width: 36px; height: 36px; border: none; background: var(--panel); color: var(--ink);
+    font-size: 18px; cursor: pointer; font-family: 'Inter', sans-serif;
+    transition: background 0.15s;
+  }
+  .stepper button:hover:not(:disabled) { background: var(--mat-mint); }
+  .stepper button:disabled { color: var(--line); cursor: not-allowed; }
+  .stepper button:focus-visible { outline: 2px solid var(--blade); outline-offset: -2px; }
+  .stepper .val {
+    width: 56px; text-align: center; font-family: 'IBM Plex Mono', monospace; font-size: 16px; font-weight: 600;
+    border-left: 1px solid var(--line); border-right: 1px solid var(--line); height: 36px; line-height: 36px;
+  }
+  .result-note { font-family: 'IBM Plex Mono', monospace; font-size: 12px; color: var(--ink-soft); margin: 14px 0 22px; }
+  .result-note b { color: var(--ink); }
+
+  .cut-btn {
+    width: 100%; background: var(--blade); color: #fff; border: none; border-radius: 8px;
+    padding: 14px; font-family: 'Space Grotesk', sans-serif; font-weight: 600; font-size: 15px;
+    cursor: pointer; transition: background 0.15s, transform 0.1s;
+    display: flex; align-items: center; justify-content: center; gap: 8px;
+  }
+  .cut-btn:hover:not(:disabled) { background: var(--blade-dark); }
+  .cut-btn:active:not(:disabled) { transform: scale(0.99); }
+  .cut-btn:disabled { opacity: 0.6; cursor: not-allowed; }
+  .cut-btn:focus-visible { outline: 2px solid var(--ink); outline-offset: 2px; }
+
+  .progress-wrap { display: none; margin-top: 16px; }
+  .progress-wrap.show { display: block; }
+  .progress-track { height: 6px; background: var(--mat-mint); border-radius: 999px; overflow: hidden; }
+  .progress-fill { height: 100%; width: 0%; background: var(--mat-green); transition: width 0.2s ease; }
+  .progress-text { font-family: 'IBM Plex Mono', monospace; font-size: 11px; color: var(--ink-soft); margin-top: 6px; }
+
+  .error-box {
+    display: none; background: rgba(216,67,46,0.08); border: 1px solid var(--blade);
+    color: var(--blade); border-radius: 8px; padding: 12px 14px; font-size: 13px; margin-bottom: 18px;
+  }
+  .error-box.show { display: block; }
+
+  /* Results */
+  .results { display: none; margin-top: 24px; }
+  .results.show { display: block; }
+  .results-head { display: flex; align-items: center; justify-content: space-between; margin-bottom: 12px; flex-wrap: wrap; gap: 10px; }
+  .results-title { font-family: 'Space Grotesk', sans-serif; font-weight: 600; font-size: 15px; }
+  .zip-btn {
+    background: var(--mat-green); color: var(--mat-mint); border: none; border-radius: 7px;
+    padding: 9px 14px; font-size: 13px; font-family: 'Inter', sans-serif; font-weight: 500; cursor: pointer;
+  }
+  .zip-btn:hover { background: var(--mat-green-deep); }
+  .file-list { display: flex; flex-direction: column; gap: 8px; }
+  .file-item {
+    display: flex; align-items: center; justify-content: space-between;
+    border: 1px solid var(--line); border-radius: 8px; padding: 12px 14px; background: var(--paper);
+  }
+  .file-item .fname { font-family: 'IBM Plex Mono', monospace; font-size: 13px; }
+  .file-item .frange { color: var(--ink-soft); font-size: 11px; margin-top: 2px; }
+  .dl-btn {
+    background: transparent; border: 1px solid var(--mat-green); color: var(--mat-green);
+    border-radius: 6px; padding: 6px 12px; font-size: 12px; cursor: pointer; font-family: 'Inter', sans-serif; font-weight: 500;
+    text-decoration: none;
+  }
+  html[data-theme="dark"] .dl-btn { border-color: #3E8A70; color: #62C29D; }
+  .dl-btn:hover { background: var(--mat-green); color: var(--mat-mint); }
+  html[data-theme="dark"] .dl-btn:hover { background: #3E8A70; color: #0D1210; }
+
+  footer { text-align: center; color: var(--ink-soft); font-size: 12px; margin-top: 40px; font-family: 'IBM Plex Mono', monospace; }
+  .visually-hidden { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); }
+</style>
+</head>
+<body>
+<div class="wrap">
+
+  <header>
+    <div class="logo">
+      <div class="mark">✂</div>
+      <div class="word">Pdf<span>-</span>cut</div>
+    </div>
+    <div class="theme-toggle" role="group" aria-label="Theme">
+      <button id="btn-light" class="active" aria-pressed="true">Light</button>
+      <button id="btn-dark" aria-pressed="false">Dark</button>
+    </div>
+  </header>
+
+  <p class="tagline">Upload a large PDF, choose how many pages per piece, and get clean, correctly ordered parts — split entirely in your browser. Nothing is uploaded anywhere.</p>
+
+  <div class="error-box" id="error-box"></div>
+
+  <div class="dropzone" id="dropzone" tabindex="0" role="button" aria-label="Upload a PDF file">
+    <div class="scissor">📄</div>
+    <div class="cta">Drop a PDF here, or click to choose one</div>
+    <div class="sub">One file at a time · stays on your device</div>
+    <input type="file" id="file-input" accept="application/pdf">
+  </div>
+
+  <div class="panel" id="panel">
+    <div class="file-row">
+      <div>
+        <div class="file-name" id="file-name">—</div>
+        <div class="file-pages" id="file-pages">—</div>
+      </div>
+      <button class="reset-btn" id="reset-btn">Start over</button>
+    </div>
+
+    <div class="ruler-label">Cut preview</div>
+    <div class="ruler" id="ruler"></div>
+
+    <div class="stepper-row">
+      <div class="stepper-label">Pages per split</div>
+      <div class="stepper">
+        <button id="dec-btn" aria-label="Decrease pages per split">−</button>
+        <div class="val" id="chunk-val">5</div>
+        <button id="inc-btn" aria-label="Increase pages per split">+</button>
+      </div>
+    </div>
+    <div class="result-note" id="result-note"></div>
+
+    <button class="cut-btn" id="cut-btn">Cut PDF</button>
+
+    <div class="progress-wrap" id="progress-wrap">
+      <div class="progress-track"><div class="progress-fill" id="progress-fill"></div></div>
+      <div class="progress-text" id="progress-text">Cutting…</div>
+    </div>
+
+    <div class="results" id="results">
+      <div class="results-head">
+        <div class="results-title" id="results-title">—</div>
+        <button class="zip-btn" id="zip-btn">Download all (.zip)</button>
+      </div>
+      <div class="file-list" id="file-list"></div>
+    </div>
+  </div>
+
+  <footer>By Harsh Suthar . 2026</footer>
+</div>
+
+<script src="https://cdnjs.cloudflare.com/ajax/libs/pdf-lib/1.17.1/pdf-lib.min.js"></script>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/jszip/3.10.1/jszip.min.js"></script>
+<script>
+(function () {
+  const MIN_CHUNK = 3, MAX_CHUNK = 10, DEFAULT_CHUNK = 5;
+
+  // ---- Theme ----
+  const btnLight = document.getElementById('btn-light');
+  const btnDark = document.getElementById('btn-dark');
+  function setTheme(mode) {
+    document.documentElement.setAttribute('data-theme', mode);
+    btnLight.classList.toggle('active', mode === 'light');
+    btnDark.classList.toggle('active', mode === 'dark');
+    btnLight.setAttribute('aria-pressed', String(mode === 'light'));
+    btnDark.setAttribute('aria-pressed', String(mode === 'dark'));
+  }
+  btnLight.addEventListener('click', () => setTheme('light'));
+  btnDark.addEventListener('click', () => setTheme('dark'));
+  const prefersDark = window.matchMedia && window.matchMedia('(prefers-color-scheme: dark)').matches;
+  setTheme(prefersDark ? 'dark' : 'light');
+
+  // ---- Elements ----
+  const dropzone = document.getElementById('dropzone');
+  const fileInput = document.getElementById('file-input');
+  const panel = document.getElementById('panel');
+  const fileNameEl = document.getElementById('file-name');
+  const filePagesEl = document.getElementById('file-pages');
+  const resetBtn = document.getElementById('reset-btn');
+  const ruler = document.getElementById('ruler');
+  const chunkVal = document.getElementById('chunk-val');
+  const decBtn = document.getElementById('dec-btn');
+  const incBtn = document.getElementById('inc-btn');
+  const resultNote = document.getElementById('result-note');
+  const cutBtn = document.getElementById('cut-btn');
+  const progressWrap = document.getElementById('progress-wrap');
+  const progressFill = document.getElementById('progress-fill');
+  const progressText = document.getElementById('progress-text');
+  const results = document.getElementById('results');
+  const resultsTitle = document.getElementById('results-title');
+  const fileList = document.getElementById('file-list');
+  const zipBtn = document.getElementById('zip-btn');
+  const errorBox = document.getElementById('error-box');
+
+  let state = {
+    arrayBuffer: null,
+    baseName: '',
+    totalPages: 0,
+    chunkSize: DEFAULT_CHUNK,
+    lastResults: []
+  };
+
+  function showError(msg) {
+    errorBox.textContent = msg;
+    errorBox.classList.add('show');
+  }
+  function clearError() {
+    errorBox.textContent = '';
+    errorBox.classList.remove('show');
+  }
+
+  // ---- Upload handling ----
+  dropzone.addEventListener('click', () => fileInput.click());
+  dropzone.addEventListener('keydown', (e) => {
+    if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); fileInput.click(); }
+  });
+  ['dragover'].forEach(evt => dropzone.addEventListener(evt, (e) => {
+    e.preventDefault(); dropzone.classList.add('drag');
+  }));
+  ['dragleave', 'drop'].forEach(evt => dropzone.addEventListener(evt, (e) => {
+    e.preventDefault(); dropzone.classList.remove('drag');
+  }));
+  dropzone.addEventListener('drop', (e) => {
+    const f = e.dataTransfer.files[0];
+    if (f) handleFile(f);
+  });
+  fileInput.addEventListener('change', (e) => {
+    const f = e.target.files[0];
+    if (f) handleFile(f);
+  });
+
+  async function handleFile(file) {
+    clearError();
+    if (file.type !== 'application/pdf' && !file.name.toLowerCase().endsWith('.pdf')) {
+      showError('That file doesn\'t look like a PDF. Please choose a .pdf file.');
+      return;
+    }
+    try {
+      const buf = await file.arrayBuffer();
+      const doc = await PDFLib.PDFDocument.load(buf, { ignoreEncryption: true });
+      const pageCount = doc.getPageCount();
+      if (pageCount < 1) {
+        showError('This PDF has no pages to split.');
+        return;
+      }
+      state.arrayBuffer = buf;
+      state.baseName = file.name.replace(/\.pdf$/i, '');
+      state.totalPages = pageCount;
+      state.chunkSize = DEFAULT_CHUNK;
+
+      fileNameEl.textContent = file.name;
+      filePagesEl.textContent = pageCount + (pageCount === 1 ? ' page' : ' pages');
+      chunkVal.textContent = state.chunkSize;
+      panel.classList.add('show');
+      results.classList.remove('show');
+      progressWrap.classList.remove('show');
+      renderRuler();
+      renderNote();
+    } catch (err) {
+      showError('Couldn\'t read this PDF — it may be corrupted or password-protected.');
+    }
+  }
+
+  resetBtn.addEventListener('click', () => {
+    state = { arrayBuffer: null, baseName: '', totalPages: 0, chunkSize: DEFAULT_CHUNK, lastResults: [] };
+    fileInput.value = '';
+    panel.classList.remove('show');
+    results.classList.remove('show');
+    clearError();
+  });
+
+  // ---- Stepper ----
+  decBtn.addEventListener('click', () => {
+    if (state.chunkSize > MIN_CHUNK) {
+      state.chunkSize--; chunkVal.textContent = state.chunkSize;
+      renderRuler(); renderNote();
+    }
+  });
+  incBtn.addEventListener('click', () => {
+    if (state.chunkSize < MAX_CHUNK) {
+      state.chunkSize++; chunkVal.textContent = state.chunkSize;
+      renderRuler(); renderNote();
+    }
+  });
+
+  function renderNote() {
+    const parts = Math.ceil(state.totalPages / state.chunkSize);
+    const lastSize = state.totalPages - (parts - 1) * state.chunkSize;
+    resultNote.innerHTML = `Will produce <b>${parts}</b> file${parts === 1 ? '' : 's'} — ${parts - 1} of ${state.chunkSize} pages${lastSize !== state.chunkSize ? ` and 1 of ${lastSize} page${lastSize === 1 ? '' : 's'}` : ''}.`;
+  }
+
+  function renderRuler() {
+    ruler.innerHTML = '';
+    const MAX_BLOCKS = 90; // keep the visual readable for very large PDFs
+    const total = state.totalPages;
+    const step = total > MAX_BLOCKS ? Math.ceil(total / MAX_BLOCKS) : 1;
+    let shown = 0;
+    for (let p = 0; p < total; p += step) {
+      const blk = document.createElement('div');
+      blk.className = 'page-blk';
+      ruler.appendChild(blk);
+      shown++;
+      const nextP = p + step;
+      // insert a cut mark if a chunk boundary falls within this represented span
+      const chunkBoundaryPassed = Math.floor((p) / state.chunkSize) !== Math.floor((Math.min(nextP, total) - 1) / state.chunkSize);
+      if (nextP < total && chunkBoundaryPassed) {
+        const cut = document.createElement('div');
+        cut.className = 'cut-mark';
+        ruler.appendChild(cut);
+      }
+    }
+    if (step > 1) {
+      const note = document.createElement('div');
+      note.className = 'more-note';
+      note.textContent = `${total} pages shown compressed`;
+      ruler.appendChild(note);
+    }
+  }
+
+  // ---- Cutting ----
+  cutBtn.addEventListener('click', async () => {
+    if (!state.arrayBuffer) return;
+    clearError();
+    cutBtn.disabled = true;
+    progressWrap.classList.add('show');
+    results.classList.remove('show');
+    progressFill.style.width = '0%';
+
+    try {
+      const srcDoc = await PDFLib.PDFDocument.load(state.arrayBuffer);
+      const totalPages = srcDoc.getPageCount();
+      const chunkSize = state.chunkSize;
+      const numParts = Math.ceil(totalPages / chunkSize);
+      const outputs = [];
+
+      let partIndex = 1;
+      for (let start = 0; start < totalPages; start += chunkSize) {
+        const end = Math.min(start + chunkSize, totalPages);
+        // Build a strictly increasing, contiguous index list -> guarantees correct order
+        const indices = [];
+        for (let i = start; i < end; i++) indices.push(i);
+
+        const newDoc = await PDFLib.PDFDocument.create();
+        const copiedPages = await newDoc.copyPages(srcDoc, indices);
+        copiedPages.forEach(p => newDoc.addPage(p));
+        const bytes = await newDoc.save();
+
+        outputs.push({
+          name: `${state.baseName}(${partIndex}).pdf`,
+          bytes: bytes,
+          range: [start + 1, end]
+        });
+
+        progressFill.style.width = Math.round((partIndex / numParts) * 100) + '%';
+        progressText.textContent = `Cutting… ${partIndex} of ${numParts}`;
+        partIndex++;
+        // yield to the UI thread between parts
+        await new Promise(r => setTimeout(r, 0));
+      }
+
+      state.lastResults = outputs;
+      renderResults(outputs);
+      progressText.textContent = `Done — ${outputs.length} file${outputs.length === 1 ? '' : 's'} created`;
+    } catch (err) {
+      showError('Something went wrong while cutting this PDF. Please try again.');
+    } finally {
+      cutBtn.disabled = false;
+    }
+  });
+
+  function renderResults(outputs) {
+    resultsTitle.textContent = `${outputs.length} file${outputs.length === 1 ? '' : 's'} ready`;
+    fileList.innerHTML = '';
+    outputs.forEach(out => {
+      const blob = new Blob([out.bytes], { type: 'application/pdf' });
+      const url = URL.createObjectURL(blob);
+
+      const item = document.createElement('div');
+      item.className = 'file-item';
+
+      const left = document.createElement('div');
+      const fname = document.createElement('div');
+      fname.className = 'fname';
+      fname.textContent = out.name;
+      const frange = document.createElement('div');
+      frange.className = 'frange';
+      frange.textContent = `pages ${out.range[0]}–${out.range[1]}`;
+      left.appendChild(fname);
+      left.appendChild(frange);
+
+      const dl = document.createElement('a');
+      dl.className = 'dl-btn';
+      dl.href = url;
+      dl.download = out.name;
+      dl.textContent = 'Download';
+
+      item.appendChild(left);
+      item.appendChild(dl);
+      fileList.appendChild(item);
+    });
+    results.classList.add('show');
+  }
+
+  zipBtn.addEventListener('click', async () => {
+    if (!state.lastResults.length) return;
+    const zip = new JSZip();
+    state.lastResults.forEach(out => zip.file(out.name, out.bytes));
+    const blob = await zip.generateAsync({ type: 'blob' });
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement('a');
+    a.href = url;
+    a.download = `${state.baseName}-split.zip`;
+    document.body.appendChild(a);
+    a.click();
+    document.body.removeChild(a);
+  });
+})();
+</script>
+</body>
+</html>
